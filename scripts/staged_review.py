@@ -42,6 +42,15 @@ def bound(evidence, digest):
     return isinstance(evidence, dict) and evidence.get('source_sha256') == digest
 
 
+def source_sha256(source):
+    """Hash the final media without keeping the full video in memory."""
+    digest = hashlib.sha256()
+    with source.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def media_facts(source):
     probe = subprocess.run(['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', str(source)], capture_output=True)
     if probe.returncode:
@@ -49,7 +58,9 @@ def media_facts(source):
     info = json.loads(probe.stdout)
     duration = float(info['format']['duration'])
     interval([0, duration], duration)
-    decode = subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', str(source), '-f', 'null', '-'], capture_output=True)
+    # Automatic stream selection can silently skip a corrupt alternate track.
+    decode = subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', str(source),
+                             '-map', '0:v?', '-map', '0:a?', '-f', 'null', '-'], capture_output=True)
     if decode.returncode:
         raise ValueError('actual full decode failed')
     types = [stream['codec_type'] for stream in info['streams']]
@@ -81,14 +92,14 @@ def decide(item, base):
     reject_credentials(item)
     ident = text_value(item.get('id'), 'item ID')
     source = (base / text_value(item.get('media'), 'media path')).resolve()
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    digest = source_sha256(source)
+    if item.get('source_sha256') != digest:
+        raise ValueError('final media hash mismatch')
     declared_duration = item.get('duration_seconds')
     interval([0, declared_duration], declared_duration)
     duration, stream_types = media_facts(source)
     if abs(declared_duration-duration) > 0.001:
         raise ValueError('declared duration differs from actual final media')
-    if item.get('source_sha256') != digest:
-        raise ValueError('final media hash mismatch')
     for name in ('has_narration', 'has_video', 'has_subtitles'):
         if not isinstance(item.get(name), bool):
             raise ValueError(name + ' must be explicit boolean')

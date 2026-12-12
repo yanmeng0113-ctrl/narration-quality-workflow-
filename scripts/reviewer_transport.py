@@ -13,7 +13,7 @@ import urllib.request
 from audit_audio import reject_credentials
 from plan_adapter import text_value, finite_number
 from reviewer_adapter import build_request, validate_response
-from staged_review import media_facts
+from staged_review import media_facts, source_sha256
 
 ENDPOINT = 'https://api.siliconflow.cn/v1/chat/completions'
 MAX_RESPONSE_BYTES = 1024 * 1024
@@ -89,9 +89,8 @@ def execute_review(config, context, clip, source, execute=False):
     if not finite_nonnegative(budget) or isinstance(output_limit, bool) or not isinstance(output_limit, int) or not 1 <= output_limit <= 4096:
         raise ValueError('budget and bounded output token limit required')
     clip_bytes = pathlib.Path(clip).read_bytes()
-    source_bytes = pathlib.Path(source).read_bytes()
     clip_hash = hashlib.sha256(clip_bytes).hexdigest()
-    source_hash = hashlib.sha256(source_bytes).hexdigest()
+    source_hash = source_sha256(pathlib.Path(source))
     if context.get('clip_sha256') != clip_hash or context.get('source_sha256') != source_hash:
         raise ValueError('source or clip hash mismatch')
     if config.get('approved_clip_sha256') != clip_hash or config.get('approved_source_sha256') != source_hash:

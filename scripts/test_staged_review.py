@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 from plan_adapter import plan
 from staged_review import decide
@@ -130,6 +131,36 @@ class StagedTests(unittest.TestCase):
 
     def decision(self):
         return decide(self.item, self.base)
+
+    def test_mismatched_hash_skips_decode(self):
+        self.item['source_sha256'] = '0' * 64
+        with patch('staged_review.media_facts', return_value=(2, ['audio'])) as probe:
+            with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                self.decision()
+            probe.assert_not_called()
+
+    def test_source_hash_streams_large_media(self):
+        from staged_review import source_sha256
+        # Exercise multiple full chunks and a short final read.
+        source = self.base / 'multi.bin'
+        raw = b'abc' * (1024 * 1024) + b'end'
+        source.write_bytes(raw)
+        with patch.object(pathlib.Path, 'read_bytes', side_effect=AssertionError('whole-file read')):
+            self.assertEqual(source_sha256(source), hashlib.sha256(raw).hexdigest())
+
+    def test_decode_includes_nondefault_audio_and_video_tracks(self):
+        media = self.base / 'dual.mka'
+        subprocess.run(['ffmpeg', '-v', 'error', '-i', str(self.base / 'final.bin'),
+                        '-map', '0:a', '-map', '0:a', '-c:a', 'pcm_s16le', str(media)], check=True)
+        self.item.update(media=media.name, source_sha256=hashlib.sha256(media.read_bytes()).hexdigest(),
+                         has_narration=False, has_subtitles=False)
+        with patch('staged_review.subprocess.run', wraps=subprocess.run) as run:
+            report = self.decision()
+        self.assertEqual(report['stage'], 'local_pass')
+        self.assertEqual(report['automatic_checks']['probe']['stream_types'], ['audio', 'audio'])
+        command = next(c.args[0] for c in run.call_args_list if c.args[0][0] == 'ffmpeg')
+        mapped = [command[i+1] for i, arg in enumerate(command) if arg == '-map']
+        self.assertCountEqual(mapped, ['0:v?', '0:a?'])
 
     def test_actual_duration_rejects_short_claim(self):
         self.item['duration_seconds'] = 0.1

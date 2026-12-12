@@ -2,7 +2,7 @@
 
 `scripts/staged_review.py --manifest workdir/review.json --output workdir/review-report.json`
 
-此脚本对最终文件实际执行 ffprobe 和完整 FFmpeg 解码，以实测时长与媒体流约束声明；声明时长误差大于 1ms、漏报视频/内嵌字幕或声称旁白但无音轨均拒绝。decode 不采信自填 passed。报告 automatic_checks 为本次执行结果，external_checks 为外部供证。其余 ASR、字幕、画面、尾音等结果须有下述结构化证据文件；它不运行 ASR、画面模型或真实听审，文件哈希只能证明记录版本，不能证明外部记录诚实。不得将手填 passed 当成实际执行证据。技术脚本 audit_audio.py 的 success 不是本地验收通过。
+此脚本按 1 MiB 分块计算最终文件的 SHA-256，版本不符时直接停止该项检查。匹配后实际执行 ffprobe 并用 FFmpeg 解码全部音轨与视频轨，包括非默认轨。字幕同步仍需单独提供证据。以实测时长与媒体流约束声明，声明时长误差大于 1ms、漏报视频/内嵌字幕或声称旁白但无音轨均拒绝。decode 不采信自填 passed。报告 automatic_checks 为本次执行结果，external_checks 为外部供证。其余 ASR、字幕、画面、尾音等结果须有下述结构化证据文件；它不运行 ASR、画面模型或真实听审，文件哈希只能证明记录版本，不能证明外部记录诚实。不得将手填 passed 当成实际执行证据。技术脚本 audit_audio.py 的 success 不是本地验收通过。
 
 ## 输入
 
